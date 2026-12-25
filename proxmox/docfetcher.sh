@@ -2,7 +2,7 @@
 #
 # DocFetcher Server for Proxmox VE. Run on the PVE node, as root:
 #
-#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/astastast/DocFetcher/main/proxmox/docfetcher.sh)"
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/astastast/DociDoci/main/proxmox/docfetcher.sh)"
 #
 # Creates an unprivileged Debian LXC, bind-mounts one or more folders of the
 # node into it (read-only) and runs DocFetcher Server in it as a systemd service.
@@ -11,7 +11,7 @@
 set -Eeuo pipefail
 
 APP="DocFetcher"
-REPO="${var_repo:-astastast/DocFetcher}"
+REPO="${var_repo:-astastast/DociDoci}"
 REF="${var_ref:-main}"
 
 # Inside the LXC. The first three are set by dist/server/install-ubuntu.sh.
