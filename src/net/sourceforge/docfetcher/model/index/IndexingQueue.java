@@ -339,11 +339,6 @@ public final class IndexingQueue {
 
 		writeLock.lock();
 		try {
-			// This must be done under lock
-			if (action == IndexAction.REBUILD) {
-				indexRegistry.removeIndexes(Collections.singleton(index), false);
-			}
-			
 			assert task.cancelAction == null;
 			assert task.is(TaskState.NOT_READY) || task.is(TaskState.READY);
 			if (shutdown)
@@ -386,7 +381,7 @@ public final class IndexingQueue {
 				 * registry.
 				 */
 				for (LuceneIndex index0 : indexesInRegistry)
-					if (index0 instanceof OutlookIndex
+					if (index0 != index && index0 instanceof OutlookIndex
 							&& sameTarget(index0, task))
 						return Rejection.SAME_IN_REGISTRY;
 
@@ -426,7 +421,7 @@ public final class IndexingQueue {
 				 */
 				assert index instanceof FileIndex;
 				for (LuceneIndex index0 : indexesInRegistry) {
-					if (index0 instanceof OutlookIndex)
+					if (index0 == index || index0 instanceof OutlookIndex)
 						continue;
 					File f1 = index0.getCanonicalRootFile();
 					File f2 = task.getLuceneIndex().getCanonicalRootFile();
@@ -468,6 +463,15 @@ public final class IndexingQueue {
 						return Rejection.SAME_IN_QUEUE;
 					}
 				}
+			}
+
+			/*
+			 * This must be done under lock, and only after all checks have
+			 * passed: If the request is rejected, the index must stay in the
+			 * registry, since no task will put it back.
+			 */
+			if (action == IndexAction.REBUILD) {
+				indexRegistry.removeIndexes(Collections.singleton(index), false);
 			}
 
 			tasks.add(task);

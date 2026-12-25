@@ -26,15 +26,18 @@ import net.sourceforge.docfetcher.model.index.IndexingQueue;
 import net.sourceforge.docfetcher.model.index.IndexingQueue.ExistingTasksHandler;
 import net.sourceforge.docfetcher.model.index.IndexingReporter;
 import net.sourceforge.docfetcher.model.index.Task;
+import net.sourceforge.docfetcher.model.index.Task.CancelAction;
+import net.sourceforge.docfetcher.model.index.Task.CancelHandler;
 import net.sourceforge.docfetcher.util.Event;
 
 /**
- * The server's integration point with the {@link IndexingQueue}. It does two
+ * The server's integration point with the {@link IndexingQueue}. It does three
  * things for every task that enters the queue:
  * <ul>
  * <li>marks it {@code READY} so it runs immediately - the desktop app defers
  * this until the user confirms the indexing dialog, but the server has no such
  * step and indexes with default settings;</li>
+ * <li>removes it from the queue when it has finished with errors;</li>
  * <li>keeps a snapshot of its progress, so the web UI can poll
  * {@code /api/indexing/status}.</li>
  * </ul>
@@ -192,6 +195,18 @@ final class IndexingProgressTracker {
 				progress.phase = Boolean.TRUE.equals(hadErrors)
 					? Phase.DONE_WITH_ERRORS : Phase.DONE;
 				fireFinished(indexId);
+
+				/*
+				 * Create and rebuild tasks that had errors stay in the queue
+				 * until the desktop app's indexing dialog is closed. Remove
+				 * them here, otherwise all later requests to create or rebuild
+				 * an index for the same folder would be rejected.
+				 */
+				task.remove(new CancelHandler() {
+					public CancelAction cancel() {
+						return null; // not called, the task isn't running anymore
+					}
+				});
 			}
 		});
 
