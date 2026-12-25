@@ -37,7 +37,7 @@ original developer (Tran Nam Quang).
 
 ## Running from an IDE
 
-`readme.txt` has the full IntelliJ setup. Key points:
+Key points for IntelliJ:
 
 - Main class: `net.sourceforge.docfetcher.gui.Application` (`Main.java` just delegates;
   the real classpath/SWT wiring is done by the launcher scripts in `dist/launchers/`).
@@ -147,9 +147,10 @@ the same Lucene indexes the desktop app builds.
   are cached (counts dropped via `FinishListener` when a task ends), static files use
   `ETag`/304, JSON over 512 bytes is gzipped when the client accepts it.
   `server/Json` is a tiny hand-rolled writer.
-- `server/AutoIndexer` creates/updates the indexes of the folders in the
-  `DOCFETCHER_AUTO_INDEX` environment variable on startup and every
-  `DOCFETCHER_UPDATE_INTERVAL` minutes (polling; the server doesn't use `FolderWatcher`).
+- `server/AutoIndexer` works on startup and every `DOCFETCHER_UPDATE_INTERVAL` minutes
+  (polling; the server doesn't use `FolderWatcher`): it creates indexes for the folders in
+  `DOCFETCHER_AUTO_INDEX` and, if the interval is set explicitly, updates all indexes. The
+  Proxmox installer sets only the interval; indexes are created by hand in the web UI.
   Empty folders are skipped so an unmounted disk doesn't wipe its index. On shutdown `Main`
   waits for the indexing worker, which saves partial progress.
 - **SWT decoupling:** `model/UncaughtErrorHandler` is a pluggable sink for non-fatal model

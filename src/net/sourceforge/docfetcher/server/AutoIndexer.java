@@ -29,14 +29,15 @@ import net.sourceforge.docfetcher.util.annotations.NotNull;
 import net.sourceforge.docfetcher.util.annotations.Nullable;
 
 /**
- * Keeps the indexes of a fixed set of folders up to date without user
- * interaction, for unattended installations such as the Docker image. It is
- * configured with two environment variables:
+ * Creates and updates indexes without user interaction. It is configured with
+ * two environment variables:
  * <ul>
- * <li>{@code DOCFETCHER_AUTO_INDEX}: the folders, separated by the platform's
- * path separator (':' on Linux). Unset or empty turns the feature off.</li>
+ * <li>{@code DOCFETCHER_AUTO_INDEX}: folders to index automatically, separated
+ * by ':'. The indexes are created if they don't exist yet.</li>
  * <li>{@code DOCFETCHER_UPDATE_INTERVAL}: minutes between two updates, default
- * {@value #DEFAULT_INTERVAL}. 0 means: only update when the server starts.</li>
+ * {@value #DEFAULT_INTERVAL}. 0 means: only update when the server starts. If
+ * this variable is set, all existing indexes are updated, including those
+ * created in the web interface, otherwise only those of the folders above.</li>
  * </ul>
  * Polling is used instead of file system events because the latter don't work
  * for network mounts (NFS, SMB), which are common for this kind of setup.
@@ -51,6 +52,7 @@ final class AutoIndexer {
 
 	private final IndexRegistry registry;
 	private final List<File> folders;
+	private final boolean updateAll;
 	private final int intervalMinutes;
 
 	private final ScheduledExecutorService executor =
@@ -62,30 +64,44 @@ final class AutoIndexer {
 			}
 		});
 
-	AutoIndexer(@NotNull IndexRegistry registry, @NotNull List<File> folders, int intervalMinutes) {
+	/**
+	 * The last two parameters are the values of the environment variables, null
+	 * if not set.
+	 */
+	AutoIndexer(@NotNull IndexRegistry registry, @Nullable String folders, @Nullable String interval) {
 		this.registry = registry;
-		this.folders = folders;
-		this.intervalMinutes = intervalMinutes;
+		this.folders = parseFolders(folders);
+		this.updateAll = interval != null && !interval.trim().isEmpty();
+		this.intervalMinutes = parseInterval(interval);
 	}
 
 	void start() {
-		if (folders.isEmpty())
+		if (folders.isEmpty() && !updateAll)
 			return;
-		Util.println("Auto-indexing " + folders + (intervalMinutes > 0
-			? ", updating every " + intervalMinutes + " min"
-			: ", updating on startup only"));
+		if (!folders.isEmpty())
+			Util.println("Auto-indexing " + folders);
+		Util.println("Updating " + (updateAll ? "all" : "auto-created") + " indexes "
+			+ (intervalMinutes > 0 ? "every " + intervalMinutes + " min" : "on startup only"));
 		Runnable task = new Runnable() {
 			public void run() {
-				for (File folder : folders) {
-					// An exception must not escape, it would silently cancel
-					// all future runs.
-					try {
-						createOrUpdate(folder);
+				// An exception must not escape, it would silently cancel all
+				// future runs.
+				try {
+					List<LuceneIndex> indexes = registry.getIndexes();
+					for (File folder : folders) {
+						LuceneIndex index = findIndex(indexes, folder);
+						if (index == null)
+							create(folder);
+						else if (!updateAll)
+							update(index);
 					}
-					catch (Exception e) {
-						Util.printErr("Auto-indexing failed: " + folder);
-						Util.printErr(e);
-					}
+					if (updateAll)
+						for (LuceneIndex index : indexes)
+							update(index);
+				}
+				catch (Exception e) {
+					Util.printErr("Auto-indexing failed");
+					Util.printErr(e);
 				}
 			}
 		};
@@ -99,33 +115,41 @@ final class AutoIndexer {
 		executor.shutdownNow();
 	}
 
-	private void createOrUpdate(@NotNull File folder) {
-		/*
-		 * An empty folder most likely means that the disk or network share
-		 * behind it isn't mounted right now. Updating anyway would remove all
-		 * documents from the index.
-		 */
-		String[] children = folder.list();
-		if (children == null || children.length == 0) {
-			Util.printErr("Auto-indexing skipped, folder is missing, unreadable or empty: " + folder);
+	private void create(@NotNull File folder) {
+		if (!isAvailable(folder))
 			return;
-		}
-
-		LuceneIndex index = findIndex(folder);
-		Rejection rejection = index != null
-			? registry.getQueue().addTask(index, IndexAction.UPDATE)
-			: registry.getQueue().addTask(
-				new FileIndex(registry.getIndexParentDir(), folder), IndexAction.CREATE);
-
+		Rejection rejection = registry.getQueue().addTask(
+			new FileIndex(registry.getIndexParentDir(), folder), IndexAction.CREATE);
 		// The other rejections just mean that the work is already queued
 		if (rejection == Rejection.OVERLAP_WITH_REGISTRY || rejection == Rejection.OVERLAP_WITH_QUEUE)
 			Util.printErr("Auto-indexing skipped, folder overlaps with another index: " + folder);
 	}
 
+	private void update(@NotNull LuceneIndex index) {
+		if (isAvailable(index.getCanonicalRootFile()))
+			registry.getQueue().addTask(index, IndexAction.UPDATE);
+	}
+
+	/**
+	 * Returns false if the given folder is empty or the given file is missing.
+	 * This most likely means that the disk or network share behind it isn't
+	 * mounted right now. Updating the index anyway would remove all documents
+	 * from it.
+	 */
+	private static boolean isAvailable(@NotNull File root) {
+		if (root.isFile())
+			return true;
+		String[] children = root.list();
+		if (children != null && children.length > 0)
+			return true;
+		Util.printErr("Auto-indexing skipped, folder is missing, unreadable or empty: " + root);
+		return false;
+	}
+
 	@Nullable
-	private LuceneIndex findIndex(@NotNull File folder) {
+	private static LuceneIndex findIndex(@NotNull List<LuceneIndex> indexes, @NotNull File folder) {
 		File canonical = Util.getCanonicalFile(folder);
-		for (LuceneIndex index : registry.getIndexes())
+		for (LuceneIndex index : indexes)
 			if (!index.isEmailIndex() && index.getCanonicalRootFile().equals(canonical))
 				return index;
 		return null;

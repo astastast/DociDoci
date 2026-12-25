@@ -13,7 +13,7 @@ services:
       # Folders inside the container to index automatically, separated by ':'.
       # Set to an empty value to create indexes only by hand in the web UI.
       DOCFETCHER_AUTO_INDEX: ${DOCFETCHER_AUTO_INDEX-/documents}
-      # Minutes between automatic index updates; 0 = only on startup.
+      # Minutes between updates of all indexes; 0 = only on startup.
       DOCFETCHER_UPDATE_INTERVAL: ${DOCFETCHER_UPDATE_INTERVAL:-60}
       # Raise -Xmx for large document collections.
       DOCFETCHER_JAVA_OPTS: ${DOCFETCHER_JAVA_OPTS:--Xmx1g -Xss2m}

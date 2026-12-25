@@ -242,8 +242,7 @@ def get_jre_dir(jre_file):
 	import os.path as osp
 	jre_comment = """
 # Path to the Java runtime to be bundled with the builds. It must point to a
-# directory containing 'bin' and 'lib' subdirectories. The readme.txt file
-# contains additional info about the bundled Java runtime.
+# directory containing 'bin' and 'lib' subdirectories.
 jre_linux=
 	""".strip()
 	if not osp.isfile(jre_file):

@@ -126,11 +126,11 @@ public final class Main {
 			resolveWebRoot());
 		server.start();
 
-		// --- Keep the folders given by the environment indexed ---
+		// --- Create and update indexes as configured in the environment ---
 		final AutoIndexer autoIndexer = new AutoIndexer(
 			indexRegistry,
-			AutoIndexer.parseFolders(System.getenv(AutoIndexer.ENV_FOLDERS)),
-			AutoIndexer.parseInterval(System.getenv(AutoIndexer.ENV_INTERVAL)));
+			System.getenv(AutoIndexer.ENV_FOLDERS),
+			System.getenv(AutoIndexer.ENV_INTERVAL));
 		autoIndexer.start();
 
 		Runtime.getRuntime().addShutdownHook(new Thread("docfetcher-server-shutdown") {

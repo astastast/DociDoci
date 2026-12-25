@@ -2,7 +2,7 @@
 #
 # DocFetcher Server for Proxmox VE. Run on the PVE node, as root:
 #
-#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/astastast/DociDoci/main/proxmox/docfetcher.sh)"
+#   bash -c "$(curl -fsSL https://raw.githubusercontent.com/astastast/DocFetcher/main/proxmox/docfetcher.sh)"
 #
 # Creates an unprivileged Debian LXC, bind-mounts one or more folders of the
 # node into it (read-only) and runs DocFetcher Server in it as a systemd service.
@@ -11,7 +11,7 @@
 set -Eeuo pipefail
 
 APP="DocFetcher"
-REPO="${var_repo:-astastast/DociDoci}"
+REPO="${var_repo:-astastast/DocFetcher}"
 REF="${var_ref:-main}"
 
 # Inside the LXC. The first three are set by dist/server/install-ubuntu.sh.
@@ -33,7 +33,8 @@ Usage: docfetcher.sh [--source FILE] [--update CTID]
   -h, --help      show this help
 
 Environment variables (preset the wizard, or install without a terminal):
-  var_folders         node folders to index, separated by ':'
+  var_folders         root folder(s) on the node with your documents, separated by
+                      ':'. Indexes are created later in the web interface.
   var_ctid var_hostname var_cpu var_ram var_disk var_storage
   var_template_storage var_bridge var_ip var_gateway var_vlan
   var_port            web UI port (default 28835)
@@ -167,7 +168,7 @@ parse_folders() {
 ask_folders() {
   local dir="" problem
   while true; do
-    ask dir "Folder on this Proxmox node ($(hostname)) to search in.\n\nIt is mounted into the container read-only.\n\nExample: /tank/documents"
+    ask dir "Root folder with your documents on this Proxmox node ($(hostname)). It is mounted into the container read-only.\n\nWhat to index is chosen later in the web interface. Example: /tank"
     problem=$(folder_problem "$dir")
     if [[ -n "$problem" ]]; then
       whiptail --title "$APP" --msgbox "$problem" 9 70
@@ -313,20 +314,30 @@ push_files() {
 # Prints the first file or folder the service can't read. Checked from inside the
 # container, whose users are ordinary, unprivileged users on the node.
 first_unreadable() {
+  if ! pct exec "$CTID" -- runuser -u "$SERVICE_USER" -- test -r "$1" -a -x "$1" 2>/dev/null; then
+    echo "$1"
+    return
+  fi
   pct exec "$CTID" -- runuser -u "$SERVICE_USER" -- env -C / find "$1" -name lost+found -prune -o ! -type l \( ! -readable -o -type d ! -executable \) -print -quit 2>/dev/null || true
 }
 
 ensure_readable() {
-  local i dir mp bad uid grant
+  local i dir mp bad uid grant if_no
   uid=$(pct exec "$CTID" -- awk -v id="$SERVICE_UID" 'id >= $1 && id < $1 + $3 {print $2 + id - $1; exit}' /proc/self/uid_map)
   for i in "${!FOLDERS[@]}"; do
     dir=${FOLDERS[i]} mp=${MOUNTPOINTS[i]}
     pct exec "$CTID" -- mountpoint -q "$mp" || die "$dir was not mounted at $mp in the container"
+    msg_info "Checking read access to $dir"
     bad=$(first_unreadable "$mp")
-    [[ -n "$bad" ]] || continue
+    if [[ -z "$bad" ]]; then
+      msg_ok "Everything in $dir is readable"
+      continue
+    fi
+    if_no="unreadable files are left out of the search"
+    [[ "$bad" != "$mp" ]] || if_no="the installation stops"
     grant=${var_acl:-no}
     if [[ $INTERACTIVE == yes && -z "${var_acl:-}" ]]; then
-      whiptail --title "$APP" --yesno "The container can't read some files, for example:\n\n  ${dir}${bad#"$mp"}\n\nGrant it read access to everything in $dir? This adds an ACL entry for user $uid to the files on this node; owners and existing permissions stay the same.\n\nIf you choose No, unreadable files are left out of the search." 18 74 && grant=yes
+      whiptail --title "$APP" --yesno "The container can't read some files, for example:\n\n  ${dir}${bad#"$mp"}\n\nGrant it read access to everything in $dir? This adds an ACL entry for user $uid to the files on this node; owners and existing permissions stay the same.\n\nIf you choose No, $if_no." 18 74 && grant=yes
     fi
     if [[ "$grant" == yes ]]; then
       command -v setfacl >/dev/null || run "Installing acl on the node" apt-get install -y acl
@@ -338,6 +349,7 @@ ensure_readable() {
       fi
       bad=$(first_unreadable "$mp")
     fi
+    [[ "$bad" != "$mp" ]] || die "The container has no read access to $dir. Allow it with: setfacl -R -m u:$uid:rX -m d:u:$uid:rX '$dir'"
     [[ -z "$bad" ]] || msg_warn "The container can't read everything in $dir, e.g. ${dir}${bad#"$mp"} (see proxmox/README.md)"
   done
 }
@@ -442,17 +454,11 @@ create_container() {
 # Creates the settings of the service. $APP_DIR/server-conf.txt has the host and
 # port; everything the server takes from environment variables is in $ENV_FILE.
 write_settings() {
-  local auto_index
-  auto_index=$(IFS=: && echo "${MOUNTPOINTS[*]}")
-  auto_index=${auto_index//\\/\\\\}
-  auto_index=${auto_index//\"/\\\"}
   cat >"$TMP/env" <<EOF
 # Settings of $APP Server. Apply changes with: systemctl restart $SERVICE
 # The port is set in $APP_DIR/server-conf.txt.
 
-# Folders to index, separated by ':'
-DOCFETCHER_AUTO_INDEX="$auto_index"
-# Minutes between index updates, 0 = only on startup
+# Minutes between updates of all indexes, 0 = only on startup
 DOCFETCHER_UPDATE_INTERVAL=$INTERVAL
 # -Xmx is the memory limit, about half of the container's memory is a good value
 DOCFETCHER_JAVA_OPTS=-Xmx$((RAM / 2))m -Xss2m
@@ -471,6 +477,7 @@ EOF
 }
 
 install() {
+  local i
   settings
   warn_submounts
   fetch_source # first, so that a failed download leaves nothing behind
@@ -486,7 +493,12 @@ install() {
   run "Starting $APP" in_ct deploy --host 0.0.0.0 --port "$PORT"
   CREATED_CTID=""
   show_url
-  echo -e "  Indexing has started; documents show up in the search as soon as it is done.\n"
+  echo -e "  Nothing is indexed yet. Open the ${GN}Indexes${CL} tab and add the folders to search in."
+  echo -e "  Use the paths inside the container:\n"
+  for i in "${!FOLDERS[@]}"; do
+    echo -e "    ${FOLDERS[i]}  →  ${BL}${MOUNTPOINTS[i]}${CL}"
+  done
+  echo
 }
 
 main() {
