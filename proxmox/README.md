@@ -16,7 +16,7 @@ Proxmox node            LXC (Debian 13, unprivileged)
 Run on the node, as root (web interface: *node → Shell*):
 
 ```sh
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/astastast/DocFetcher/main/proxmox/docfetcher.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/astastast/DociDoci/main/proxmox/docfetcher.sh)"
 ```
 
 The wizard asks for the folder(s) to search in. The defaults are 2 cores, 2 GB
@@ -30,7 +30,7 @@ For unattended installs, e.g. from Ansible, set `var_folders` and redirect the
 input. `docfetcher.sh --help` lists all variables.
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/astastast/DocFetcher/main/proxmox/docfetcher.sh
+curl -fsSLO https://raw.githubusercontent.com/astastast/DociDoci/main/proxmox/docfetcher.sh
 var_folders=/tank/documents:/tank/scans var_ip=192.168.1.50/24 var_gateway=192.168.1.1 \
   bash docfetcher.sh </dev/null
 ```
@@ -103,7 +103,7 @@ the container.
 On the node:
 
 ```sh
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/astastast/DocFetcher/main/proxmox/docfetcher.sh)" docfetcher --update CTID
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/astastast/DociDoci/main/proxmox/docfetcher.sh)" docfetcher --update CTID
 ```
 
 Indexes and settings are kept. If the build fails, the old version keeps
