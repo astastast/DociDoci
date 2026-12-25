@@ -204,16 +204,21 @@ main { padding: 22px; max-width: none; margin: 0; }
 /* ---------- layout ---------- */
 .layout {
 	display: grid;
-	grid-template-columns: 232px minmax(0, 1fr);
+	grid-template-columns: 290px minmax(0, 1fr);
 	gap: 22px;
 	align-items: start;
 }
 .layout.has-preview {
-	grid-template-columns: 220px minmax(256px, 0.68fr) minmax(560px, 1.57fr);
+	grid-template-columns: minmax(220px, 290px) minmax(256px, 0.68fr) minmax(560px, 1.57fr);
 }
 
 /* ---------- filters ---------- */
-.filters { position: sticky; top: 74px; display: flex; flex-direction: column; gap: 10px; }
+.filters {
+	position: sticky; top: 74px;
+	display: flex; flex-direction: column; gap: 10px;
+	max-height: calc(100vh - 90px); overflow-y: auto; scrollbar-width: thin;
+}
+.filters > * { flex: none; }
 .filters-head {
 	display: flex; align-items: center; justify-content: space-between;
 	font-weight: 650; font-size: 12px; letter-spacing: .06em; text-transform: uppercase;
@@ -260,6 +265,7 @@ main { padding: 22px; max-width: none; margin: 0; }
 .field input:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
 
 .checklist { max-height: 240px; overflow-y: auto; }
+#index-filters { max-height: none; }       /* scrolls with the whole filter column */
 .checklist label {
 	display: flex; align-items: center; gap: 8px;
 	padding: 4px 2px; font-size: 13px; color: var(--fg-muted);
@@ -667,8 +673,10 @@ td.rel { color: var(--fg-muted); white-space: nowrap; }
 @media (max-width: 1080px) {
 	.layout, .layout.has-preview { grid-template-columns: 1fr; }
 	.filters, .preview { position: static; }
+	.filters { max-height: none; }
 	.preview { height: auto; max-height: 75vh; }
 	.checklist { max-height: 180px; }
+	#index-filters { max-height: 50vh; }
 }
 @media (max-width: 620px) {
 	.app-header { flex-wrap: wrap; gap: 10px; }
