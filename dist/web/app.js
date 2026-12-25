@@ -157,10 +157,10 @@ function saveUrlState(page) {
 	if ($("#sort").value !== "relevance") p.set("sort", $("#sort").value);
 	if ($("#minSizeKB").value) p.set("min", $("#minSizeKB").value);
 	if ($("#maxSizeKB").value) p.set("max", $("#maxSizeKB").value);
-	const types = $$(".type-cb").filter(c => c.checked).map(c => c.value);
-	if (types.length) p.set("types", types.join(","));
-	const idxs = $$(".scope-cb").filter(c => c.checked && c.dataset.kind === "index").map(c => c.dataset.id);
-	if (idxs.length) p.set("indexes", idxs.join(","));
+	const types = selectedTypes();
+	if (!types.all) p.set("types", types.names.join(","));
+	const scope = selectedScope();
+	if (!scope.all && scope.indexes.length) p.set("indexes", scope.indexes.join(","));
 	try { history.replaceState(null, "", "?" + p.toString()); } catch (e) { /* ignore */ }
 }
 
@@ -186,13 +186,18 @@ function applyUrlState(s) {
 		$("#sort").value = s.sort;
 	$("#minSizeKB").value = s.min;
 	$("#maxSizeKB").value = s.max;
-	$$(".type-cb").forEach(c => (c.checked = s.types.includes(c.value)));
-	$$(".scope-cb").forEach(c => {
-		if (c.dataset.kind === "index") c.checked = s.indexes.includes(c.dataset.id);
-	});
+	// Without (known) names in the URL there is no filter, i.e. everything is checked
+	const types = $$(".type-cb");
+	const anyType = types.some(c => s.types.includes(c.value));
+	types.forEach(c => (c.checked = !anyType || s.types.includes(c.value)));
+	const roots = scopeRoots();
+	const anyIndex = roots.some(n => s.indexes.includes(scopeCb(n).dataset.id));
+	roots.forEach(n => setScope(n, !anyIndex || s.indexes.includes(scopeCb(n).dataset.id)));
+	syncAllBoxes();
 }
 
-/* ---------- filters ---------- */
+/* ---------- filters ----------
+   A checked box means "is searched". Everything is checked by default. */
 let parsersPromise = null;
 let typesBuilt = false;
 function getParsers() {
@@ -207,28 +212,87 @@ async function loadFilters() {
 		// so re-loading filters after an indexing task doesn't reset the checked types.
 		const [parsers, indexes] = await Promise.all([getParsers(), api("indexes")]);
 		if (!typesBuilt) {
-			$("#type-filters").replaceChildren(...parsers.map(p =>
-				el("label", {},
-					el("input", { type: "checkbox", value: p.name, className: "type-cb" }),
-					el("span", { textContent: p.label }))));
+			$("#type-filters").replaceChildren(
+				allRow("All types", on => $$(".type-cb").forEach(c => (c.checked = on))),
+				...parsers.map(p =>
+					el("label", {},
+						el("input", { type: "checkbox", value: p.name, className: "type-cb",
+							checked: true, onchange: syncAllBoxes }),
+						el("span", { textContent: p.label }))));
 			typesBuilt = true;
 		}
-		const checked = new Set($$(".scope-cb").filter(c => c.checked && c.dataset.kind === "index")
-			.map(c => c.dataset.id));
+		// Keep the selection. Partially selected indexes keep their whole node.
+		const old = new Map(scopeRoots().map(n => [scopeCb(n).dataset.id, n]));
 		const tree = el("div", { className: "tree" });
-		tree.append(...indexes.map(i => scopeNode({
-			kind: "index", indexId: i.id, name: i.name, expandable: true, depth: 0
-		})));
+		tree.append(...indexes.map(i => {
+			const prev = old.get(i.id);
+			if (prev && scopeCb(prev).indeterminate) return prev;
+			return scopeNode({
+				kind: "index", indexId: i.id, name: i.name, expandable: true, depth: 0,
+				checked: !prev || scopeCb(prev).checked
+			});
+		}));
 		$("#index-filters").replaceChildren(tree);
-		$$(".scope-cb").forEach(c => {
-			if (c.dataset.kind === "index" && checked.has(c.dataset.id)) c.checked = true;
-		});
+		if (indexes.length > 1)
+			tree.before(allRow("All indexes", on => scopeRoots().forEach(n => setScope(n, on))));
+		syncAllBoxes();
 	} catch (e) { console.warn(e); }
 }
 
+/* The box above a list that checks or unchecks all of it. */
+function allRow(text, setAll) {
+	const cb = el("input", { type: "checkbox", className: "all-cb" });
+	cb.onchange = () => { setAll(cb.checked); syncAllBoxes(); };
+	return el("label", { className: "all-row" }, cb, el("span", { textContent: text }));
+}
+function syncAllBoxes() {
+	for (const [box, cbs] of [["#type-filters", $$(".type-cb")], ["#index-filters", scopeRoots().map(scopeCb)]]) {
+		const cb = $(box + " .all-cb");
+		if (cb) setFromChildren(cb, cbs);
+	}
+}
+function setFromChildren(cb, cbs) {
+	cb.checked = cbs.every(c => c.checked);
+	cb.indeterminate = !cb.checked && cbs.some(c => c.checked || c.indeterminate);
+}
+
+function selectedTypes() {
+	const cbs = $$(".type-cb"), names = cbs.filter(c => c.checked).map(c => c.value);
+	return { names, all: names.length === cbs.length };
+}
+
+/* Helpers for the nodes of the search-scope tree */
+const scopeRoots = () => $$("#index-filters .tree > .tnode");
+const scopeCb = node => $(":scope > .trow .scope-cb", node);
+const scopeKids = node => $$(":scope > .tchildren > .tnode", node);
+
+function setScope(node, on) {
+	for (const c of $$(".scope-cb", node)) { c.checked = on; c.indeterminate = false; }
+}
+function onScopeChange(node) {
+	setScope(node, scopeCb(node).checked);
+	for (let p = node.parentElement.closest(".tnode"); p; p = p.parentElement.closest(".tnode"))
+		setFromChildren(scopeCb(p), scopeKids(p).map(scopeCb));
+	syncAllBoxes();
+}
+
+/* The topmost fully checked nodes. Files lying directly in a partially checked
+   folder are not included. */
+function selectedScope() {
+	const indexes = [], folders = [], roots = scopeRoots();
+	const visit = node => {
+		const cb = scopeCb(node);
+		if (cb.indeterminate) scopeKids(node).forEach(visit);
+		else if (cb.checked && cb.dataset.kind === "index") indexes.push(cb.dataset.id);
+		else if (cb.checked) folders.push(cb.dataset.uid);
+	};
+	roots.forEach(visit);
+	return { indexes, folders, all: indexes.length === roots.length };
+}
+
 /* One node (an index or a folder) in the search-scope tree. */
-function scopeNode({ kind, indexId, uid, path, name, expandable, depth }) {
-	const cb = el("input", { type: "checkbox", className: "scope-cb" });
+function scopeNode({ kind, indexId, uid, path, name, expandable, depth, checked }) {
+	const cb = el("input", { type: "checkbox", className: "scope-cb", checked });
 	Object.assign(cb.dataset, { kind, id: indexId });
 	if (uid) cb.dataset.uid = uid;
 	if (path) cb.dataset.path = path;
@@ -247,7 +311,9 @@ function scopeNode({ kind, indexId, uid, path, name, expandable, depth }) {
 	const childrenEl = el("div", { className: "tchildren", hidden: true });
 	if (expandable)
 		twisty.onclick = () => toggleScopeNode(twisty, childrenEl, indexId, path, depth + 1);
-	return el("div", { className: "tnode" }, row, childrenEl);
+	const node = el("div", { className: "tnode" }, row, childrenEl);
+	cb.onchange = () => onScopeChange(node);
+	return node;
 }
 
 async function toggleScopeNode(twisty, childrenEl, indexId, path, childDepth) {
@@ -262,7 +328,8 @@ async function toggleScopeNode(twisty, childrenEl, indexId, path, childDepth) {
 			else
 				childrenEl.replaceChildren(...data.folders.map(f => scopeNode({
 					kind: "folder", indexId, uid: f.uid, path: f.path, name: f.name,
-					expandable: f.hasSubFolders, depth: childDepth
+					expandable: f.hasSubFolders, depth: childDepth,
+					checked: scopeCb(childrenEl.parentElement).checked
 				})));
 			childrenEl.dataset.loaded = "1";
 		} catch (e) {
@@ -277,7 +344,9 @@ async function toggleScopeNode(twisty, childrenEl, indexId, path, childDepth) {
 $("#clear-filters").onclick = () => {
 	$("#minSizeKB").value = "";
 	$("#maxSizeKB").value = "";
-	$$(".type-cb, .scope-cb").forEach(c => (c.checked = false));
+	$$(".type-cb").forEach(c => (c.checked = true));
+	scopeRoots().forEach(n => setScope(n, true));
+	syncAllBoxes();
 };
 
 /* ---------- search ---------- */
@@ -308,20 +377,26 @@ async function runSearch(page) {
 	if (!raw) return;
 	const q = buildQuery(raw, $("#mode").value);
 
+	const types = selectedTypes(), scope = selectedScope();
+	if ((!types.all && !types.names.length)
+			|| (!scope.all && !scope.indexes.length && !scope.folders.length)) {
+		toast(types.names.length ? "Check at least one index or folder to search in"
+			: "Check at least one file type", "error", 4000);
+		return;
+	}
+
 	const params = new URLSearchParams({ q, page });
 	const sort = serverSort();
 	if (sort !== "relevance") params.set("sort", sort);
 	const min = $("#minSizeKB").value, max = $("#maxSizeKB").value;
 	if (min) params.set("minSizeKB", min);
 	if (max) params.set("maxSizeKB", max);
-	const types = $$(".type-cb").filter(c => c.checked).map(c => c.value);
-	if (types.length) params.set("types", types.join(","));
-	const scope = $$(".scope-cb").filter(c => c.checked);
-	const idxs = scope.filter(c => c.dataset.kind === "index").map(c => c.dataset.id);
-	if (idxs.length) params.set("indexes", idxs.join(","));
-	const folders = scope.filter(c => c.dataset.kind === "folder").map(c => c.dataset.uid);
-	for (const u of folders) params.append("folders", u);
-	state.filtersActive = !!(min || max || types.length || idxs.length || folders.length);
+	if (!types.all) params.set("types", types.names.join(","));
+	if (!scope.all) {
+		if (scope.indexes.length) params.set("indexes", scope.indexes.join(","));
+		for (const u of scope.folders) params.append("folders", u);
+	}
+	state.filtersActive = !!(min || max || !types.all || !scope.all);
 
 	$("#results-spinner").hidden = false;
 	$("#search-btn").disabled = true;
