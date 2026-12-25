@@ -1,0 +1,9 @@
+# Keep the Docker build context small: only what "build.py server" needs.
+*
+!build.py
+!build_lib.py
+!current-version.txt
+!lib
+!dist
+!src
+**/__pycache__

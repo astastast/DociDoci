@@ -1,0 +1,35 @@
+//| mill-version: 1.1.0-RC3
+
+import mill._
+import mill.javalib._
+
+object `package` extends JavaModule {
+	def mainClass = Some("net.sourceforge.docfetcher.Main")
+	
+	def lib = Task.Source("lib")
+
+	override def unmanagedClasspath = Task {
+		val libDir = lib().path
+
+		if (!os.exists(libDir)) {
+			Seq()
+		} else {
+			// Recursively collect all JARs from lib directory and subdirectories
+			val libJars = os.walk(libDir)
+				.filter(_.ext == "jar")
+				.filterNot(_.last.endsWith("-sources.jar"))
+				.map(PathRef(_))
+
+			Seq.from(libJars)
+		}
+	}
+
+	override def javacOptions = Seq(
+		"-source", "21",
+		"-target", "21",
+		"-encoding", "UTF-8",
+		"-Xlint:deprecation",
+		"-Xlint:unchecked",
+		"-proc:none" // Disable compiler warning about annotation processing
+	)
+}

@@ -1,0 +1,26 @@
+<project name="docfetcher-daemon" default="compile" basedir=".">
+
+	<!-- Warning: This script uses a patched up version of cpptasks 1.0 beta5 --> 
+	<taskdef resource="cpptasks.tasks">
+		<classpath>
+			<pathelement path="cpptasks.jar"/>
+		</classpath>
+	</taskdef>
+	
+	<target name="compile">
+		<delete dir="build/daemon-linux"/>
+		<delete file="resources/daemon/docfetcher-daemon-linux"/>
+		<mkdir dir="build/daemon-linux/obj"/>
+		<cc
+			name="g++"
+			outtype="executable"
+			subsystem="console"
+			outfile="build/daemon-linux/docfetcher-daemon-linux"
+			objdir="build/daemon-linux/obj">
+			<fileset dir="src-daemon/linux/src" includes="*.cpp"/>
+		</cc>
+		<copy todir="resources/daemon">
+			<filelist dir="build/daemon-linux" files="docfetcher-daemon-linux"/>
+		</copy>
+	</target>
+</project>

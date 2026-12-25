@@ -1,0 +1,6 @@
+# These don't work on Linux with CRLF line endings
+*.sh text eol=lf
+*.py text eol=lf
+*.service text eol=lf
+mill text eol=lf
+Dockerfile text eol=lf

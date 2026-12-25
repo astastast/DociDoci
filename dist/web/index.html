@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>DocFetcher Server</title>
+	<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233b6cf0'/%3E%3Ccircle cx='14' cy='14' r='6' fill='none' stroke='white' stroke-width='3'/%3E%3Cpath d='M19 19l7 7' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+	<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+	<header class="app-header">
+		<div class="brand">
+			<span class="brand-mark" aria-hidden="true">🔍</span>
+			<span class="brand-name">DocFetcher</span>
+			<span class="brand-tag">Server</span>
+		</div>
+		<nav class="tabs" role="tablist">
+			<button id="tab-search" class="tab is-active" role="tab" aria-selected="true" aria-controls="view-search">Search</button>
+			<button id="tab-indexes" class="tab" role="tab" aria-selected="false" aria-controls="view-indexes">Indexes</button>
+		</nav>
+		<span id="server-info" class="server-info"></span>
+		<button id="theme-toggle" class="theme-toggle" type="button" title="Theme: auto" aria-label="Toggle theme">🖥</button>
+	</header>
+
+	<div id="toasts" class="toasts" aria-live="polite"></div>
+
+	<dialog id="confirm-dialog" class="confirm-dialog">
+		<form method="dialog">
+			<p id="confirm-text"></p>
+			<div class="confirm-actions">
+				<button value="cancel" class="btn-plain">Cancel</button>
+				<button value="ok" id="confirm-ok" class="btn-danger">Remove</button>
+			</div>
+		</form>
+	</dialog>
+
+	<main>
+		<!-- ===================== Search view ===================== -->
+		<section id="view-search">
+			<form id="search-form" class="search-bar">
+				<span class="search-icon" aria-hidden="true">🔎</span>
+				<input id="q" type="search" placeholder="Search your documents&hellip;  (press / to focus)" autocomplete="off" autofocus>
+				<select id="mode" title="Query mode">
+					<option value="text">Text</option>
+					<option value="regex">Regex</option>
+				</select>
+				<button id="search-btn" type="submit">Search</button>
+			</form>
+			<p id="mode-hint" class="mode-hint" hidden>
+				Regex mode matches the pattern against individual indexed words
+				(Lucene regex syntax: lowercase, whole&#8209;word, use
+				<code>[0-9]</code> not <code>\d</code>). Example:
+				<code>[0-9]{3}-[a-z]{2}</code>. Wrap in
+				<code>/&hellip;/</code> yourself to combine with normal terms.
+			</p>
+
+			<div class="layout">
+				<aside class="filters">
+					<div class="filters-head">
+						<span>Filters</span>
+						<button id="clear-filters" type="button" class="link-btn">Clear</button>
+					</div>
+					<details class="filter-card" open>
+						<summary>Size <span class="chev" aria-hidden="true"></span></summary>
+						<div class="filter-body">
+							<label class="field">Min <span class="unit">KB</span>
+								<input id="minSizeKB" type="number" min="0" step="1" placeholder="0"></label>
+							<label class="field">Max <span class="unit">KB</span>
+								<input id="maxSizeKB" type="number" min="0" step="1" placeholder="∞"></label>
+						</div>
+					</details>
+					<details class="filter-card">
+						<summary>File types <span class="chev" aria-hidden="true"></span></summary>
+						<div id="type-filters" class="filter-body checklist"></div>
+					</details>
+					<details class="filter-card">
+						<summary>Indexes <span class="chev" aria-hidden="true"></span></summary>
+						<div id="index-filters" class="filter-body checklist"></div>
+					</details>
+				</aside>
+
+				<div class="results-wrap">
+					<div class="results-toolbar">
+						<span id="results-meta" class="results-meta">Enter a query to begin.</span>
+						<span id="results-spinner" class="spinner" hidden></span>
+						<label class="sort-control">Sort
+							<select id="sort" title="Relevance and file-name date sort all hits; other options sort the current page">
+								<option value="relevance">Relevance</option>
+								<option value="filename-date-desc">Date in file name (newest)</option>
+								<option value="filename-date-asc">Date in file name (oldest)</option>
+								<option value="name-asc">Name (A→Z)</option>
+								<option value="name-desc">Name (Z→A)</option>
+								<option value="location-asc">Location (A→Z)</option>
+								<option value="location-desc">Location (Z→A)</option>
+								<option value="date-desc">Modified (newest)</option>
+								<option value="date-asc">Modified (oldest)</option>
+								<option value="size-desc">Size (largest)</option>
+								<option value="size-asc">Size (smallest)</option>
+							</select>
+						</label>
+					</div>
+					<ol id="results"></ol>
+					<div id="pager" class="pager"></div>
+				</div>
+
+				<div id="preview" class="preview" hidden>
+					<div class="preview-head">
+						<strong id="preview-title">Preview</strong>
+						<div class="match-nav" id="match-nav" hidden>
+							<button id="match-prev" title="Previous match" type="button">‹</button>
+							<span id="match-count" class="match-count">0 / 0</span>
+							<button id="match-next" title="Next match" type="button">›</button>
+						</div>
+						<a id="preview-download" class="btn-ghost" href="#" hidden>Download</a>
+						<button id="preview-close" class="btn-icon" title="Close preview (Esc)" type="button">&times;</button>
+					</div>
+					<pre id="preview-body" tabindex="0"></pre>
+				</div>
+			</div>
+		</section>
+
+		<!-- ===================== Indexes view ===================== -->
+		<section id="view-indexes" hidden>
+			<form id="add-index-form" class="add-index">
+				<input id="new-index-path" type="text"
+					placeholder="Absolute path to a folder or .pst file on the server">
+				<select id="new-index-type">
+					<option value="file">Folder</option>
+					<option value="outlook">Outlook PST</option>
+				</select>
+				<button type="submit">Add index</button>
+			</form>
+
+			<div class="table-card">
+				<table id="index-table">
+					<thead>
+						<tr>
+							<th class="sortable" data-sort="name">Name</th>
+							<th class="sortable" data-sort="path">Path</th>
+							<th class="sortable num" data-sort="documentCount">Docs</th>
+							<th class="sortable" data-sort="created">Created</th>
+							<th class="actions-col">Actions</th>
+						</tr>
+					</thead>
+					<tbody></tbody>
+				</table>
+			</div>
+
+			<h2>Indexing progress</h2>
+			<div id="progress" class="progress-list"></div>
+		</section>
+	</main>
+
+	<script src="app.js"></script>
+</body>
+</html>

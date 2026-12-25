@@ -1,0 +1,17 @@
+/bin/
+/build/
+/doc/output/
+/out/
+/website/output/
+/website/.venv/
+/.bsp/
+/.idea/
+/.metals/
+/.vscode/
+
+/build-jre.txt
+/dev/bugfixes
+/.project
+
+.settings/
+__pycache__/
